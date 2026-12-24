@@ -1,0 +1,103 @@
+# =============================================================================
+# BUNDLED overlay — makes langfuse-selfhost fully SELF-CONTAINED on a bare host that
+# provides nothing (no shared Postgres, no R2, no shared network). Apply ON TOP:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.bundled.yml up -d
+#   (= `make up-bundled`)
+#
+# It adds a bundled Postgres + MinIO, rewires DATABASE_URL + the S3 endpoints to them,
+# and REPLACES the external `shared-infra-net` with a self-created local network. This
+# is the "move to a fresh box with zero prep" path — still just configuration.
+#
+# On the CURRENT box do NOT use this overlay: Postgres (shared-infra) + R2 already
+# exist and .env points Langfuse at them (the mutualised-capabilities model).
+# =============================================================================
+
+services:
+  langfuse-web:
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-langfuse}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@langfuse-postgres:5432/${POSTGRES_DB:-langfuse}
+      # bundled MinIO endpoints (internal = container net; public = host-published 9090)
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: ${MINIO_PUBLIC_URL:-http://localhost:9090}
+      LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    depends_on:
+      langfuse-postgres: { condition: service_healthy }
+      langfuse-minio: { condition: service_healthy }
+
+  langfuse-worker:
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-langfuse}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@langfuse-postgres:5432/${POSTGRES_DB:-langfuse}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    depends_on:
+      langfuse-postgres: { condition: service_healthy }
+      langfuse-minio: { condition: service_healthy }
+
+  # --- bundled Postgres (only on a bare host) --------------------------------
+  langfuse-postgres:
+    image: docker.io/postgres:${POSTGRES_VERSION:-17}
+    container_name: langfuse-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-langfuse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-langfuse}
+    volumes:
+      - langfuse_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-langfuse}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: ${POSTGRES_MEM:-1g}
+    mem_reservation: 256m
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+
+  # --- bundled MinIO (only on a bare host; S3-compatible blob store) ---------
+  langfuse-minio:
+    image: docker.io/minio/minio:latest
+    container_name: langfuse-minio
+    restart: unless-stopped
+    entrypoint: sh
+    # create the bucket on first boot, then run the server
+    command: -c 'mkdir -p /data/${LANGFUSE_S3_EVENT_UPLOAD_BUCKET:-langfuse} && minio server /data --console-address ":9001"'
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    ports:
+      - "9090:9000"   # S3 API (browser-facing presigned media)
+      - "9091:9001"   # console
+    volumes:
+      - langfuse_minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local || curl -f http://localhost:9000/minio/health/live || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    mem_limit: ${MINIO_MEM:-512m}
+    mem_reservation: 128m
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+
+# REPLACE the external shared network with a self-created local one.
+networks:
+  default:
+    name: langfuse-net
+    external: false
+
+volumes:
+  langfuse_postgres_data:
+  langfuse_minio_data:

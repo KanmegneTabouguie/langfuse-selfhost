@@ -1,0 +1,16 @@
+# SOPS policy — encrypts langfuse-selfhost secrets at rest with age.
+# Same recipients as shared-infra so the SAME box (and the Mac) can decrypt:
+#   - Mac key : age1dn5jke7gg65x5gcjyd76gpa443chu6nsgtcqjvla5krkwvu34fwqsa2u0x
+#   - Box key : age1r5228nnrl8cjw6sywf4pmaej4j76y5azzdlckn6sy3smj670mefq7yypz4
+# The private identities live OUTSIDE the repo (~/.config/sops/age/keys.txt); never committed.
+# Only VALUES are encrypted (keys + comments stay readable in git diffs).
+#
+# Flow:  make secrets-edit         # dev, in-place
+#        make prod-secrets-edit    # on the box, in-place
+creation_rules:
+  # PROD (.env.prod / .env.prod.sops) — BOTH the Mac key AND the box age key.
+  - path_regex: (^|/)\.env\.prod(\.sops)?$
+    age: age1dn5jke7gg65x5gcjyd76gpa443chu6nsgtcqjvla5krkwvu34fwqsa2u0x,age1r5228nnrl8cjw6sywf4pmaej4j76y5azzdlckn6sy3smj670mefq7yypz4
+  # DEV (.env / .env.sops) — Mac key only (dev secrets never leave the Mac).
+  - path_regex: (^|/)\.env(\.sops)?$
+    age: age1dn5jke7gg65x5gcjyd76gpa443chu6nsgtcqjvla5krkwvu34fwqsa2u0x

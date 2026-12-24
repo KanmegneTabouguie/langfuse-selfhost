@@ -1,0 +1,66 @@
+# =============================================================================
+# Langfuse on Kubernetes — values for the OFFICIAL Helm chart.
+#   helm repo add langfuse https://langfuse.github.io/langfuse-k8s
+#   helm repo update
+#   helm upgrade --install langfuse langfuse/langfuse -n langfuse --create-namespace \
+#     -f deploy/cluster/values.yaml
+#
+# SAME portability contract as the compose stack: Langfuse-only infra (ClickHouse +
+# Redis) is deployed BY the chart; the shared capabilities (Postgres, S3) are EXTERNAL
+# and pointed at via config. This is the "move box → cluster = config, not scratch" path.
+#
+# Secrets: do NOT inline them here. Create a Secret and reference it (existingSecret),
+# or wire External Secrets Operator (as the gitops platform does) — see the chart's
+# `*.existingSecret` keys. Values below show the SHAPE; fill the refs for your cluster.
+# =============================================================================
+
+langfuse:
+  nextauth:
+    url: https://langfuse.<your-domain>
+    # secret: set via existingSecret (NEXTAUTH_SECRET)
+  # salt / encryptionKey / telemetryEnabled likewise via the chart's secret refs
+  additionalEnv:
+    - name: AUTH_DISABLE_SIGNUP
+      value: "true"
+
+  ingress:
+    enabled: true
+    hosts:
+      - host: langfuse.<your-domain>
+        paths: [{ path: /, pathType: Prefix }]
+    # TLS + auth: use your cluster's ingress class + an SSO forward-auth (the platform
+    # pattern is Authentik forward-auth / Cloudflare Access), mirroring the box's Access gate.
+
+# --- ClickHouse: deployed BY the chart (Langfuse-only; the stateful addition) --------
+clickhouse:
+  deploy: true
+  # replicaCount / persistence / resources per cluster size; back up like any stateful set.
+
+# --- Redis: deployed BY the chart (dedicated; NOT a shared cluster Redis) ------------
+redis:
+  deploy: true
+  auth:
+    enabled: true
+    # existingSecret: langfuse-redis-auth
+
+# --- Postgres: EXTERNAL (point at the cluster's shared Postgres / CNPG) --------------
+postgresql:
+  deploy: false
+  host: <shared-postgres-service>.<ns>.svc
+  auth:
+    username: langfuse
+    database: langfuse
+    # existingSecret: langfuse-db   (password key)
+
+# --- S3 blob: EXTERNAL (R2 or the cluster's object store) ----------------------------
+s3:
+  deploy: false
+  bucket: langfuse
+  region: auto
+  endpoint: https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com
+  forcePathStyle: true
+  # accessKeyId / secretAccessKey via existingSecret
+  eventUpload:
+    prefix: events/
+  mediaUpload:
+    prefix: media/

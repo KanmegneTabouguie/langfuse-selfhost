@@ -1,0 +1,20 @@
+# --- secrets: decrypted env NEVER committed; only the *.sops.* encrypted copies are ---
+.env
+.env.prod
+.env.*.local
+# the committable encrypted copies (explicitly re-included)
+!.env.sops
+!.env.prod.sops
+!.env.example
+
+# local state / data
+*.log
+.DS_Store
+tmp/
+backups/
+
+# terraform (deploy/cluster or any local tf state, just in case)
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
