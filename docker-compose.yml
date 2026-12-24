@@ -91,6 +91,17 @@ services:
       # Node's default old-space heap (~512 MB) OOM-kills the web app on boot inside a
       # small container (it doesn't read the cgroup limit) → set it explicitly.
       NODE_OPTIONS: --max-old-space-size=${LANGFUSE_WEB_MAX_OLD_SPACE:-2048}
+      # --- SSO: Authentik (or any OIDC IdP) via Langfuse's "custom" provider ----------
+      # Langfuse enables the SSO button only when CLIENT_ID+SECRET+ISSUER are all set;
+      # leave them blank to keep SSO off (email/password login). Callback URL to register
+      # in the IdP: ${NEXTAUTH_URL}/api/auth/callback/custom
+      AUTH_CUSTOM_CLIENT_ID: ${AUTH_CUSTOM_CLIENT_ID:-}
+      AUTH_CUSTOM_CLIENT_SECRET: ${AUTH_CUSTOM_CLIENT_SECRET:-}
+      AUTH_CUSTOM_ISSUER: ${AUTH_CUSTOM_ISSUER:-}
+      AUTH_CUSTOM_NAME: ${AUTH_CUSTOM_NAME:-Authentik}
+      AUTH_CUSTOM_SCOPE: ${AUTH_CUSTOM_SCOPE:-openid email profile}
+      # link an SSO login to an existing email-matched Langfuse account (owner bootstrap)
+      AUTH_CUSTOM_ALLOW_ACCOUNT_LINKING: ${AUTH_CUSTOM_ALLOW_ACCOUNT_LINKING:-true}
       # Browser-facing presigned-media endpoint — must be reachable from the user's
       # browser. With external R2 it's the public R2 endpoint (same as the upload
       # endpoint). The bundled overlay points it at the MinIO public URL instead.
