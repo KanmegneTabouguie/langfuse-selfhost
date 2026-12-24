@@ -91,6 +91,11 @@ services:
       # Node's default old-space heap (~512 MB) OOM-kills the web app on boot inside a
       # small container (it doesn't read the cgroup limit) → set it explicitly.
       NODE_OPTIONS: --max-old-space-size=${LANGFUSE_WEB_MAX_OLD_SPACE:-2048}
+      # --- instance Admin API (org/project/key management without the UI) ------------
+      # When set, enables POST /api/admin/* (Bearer ADMIN_API_KEY) to create orgs,
+      # org-scoped API keys, projects, etc. Blank = admin API disabled. Keep it OFF the
+      # public edge (only reachable on-net / behind Access). See scripts/lf-create-project.sh.
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       # --- SSO: Authentik (or any OIDC IdP) via Langfuse's "custom" provider ----------
       # Langfuse enables the SSO button only when CLIENT_ID+SECRET+ISSUER are all set;
       # leave them blank to keep SSO off (email/password login). Callback URL to register
