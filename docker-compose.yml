@@ -82,11 +82,15 @@ services:
     image: docker.langfuse.com/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-3}
     container_name: langfuse-web
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
       langfuse-clickhouse: { condition: service_healthy }
       langfuse-redis: { condition: service_healthy }
     environment:
       <<: *langfuse-env
+      # Node's default old-space heap (~512 MB) OOM-kills the web app on boot inside a
+      # small container (it doesn't read the cgroup limit) → set it explicitly.
+      NODE_OPTIONS: --max-old-space-size=${LANGFUSE_WEB_MAX_OLD_SPACE:-2048}
       # Browser-facing presigned-media endpoint — must be reachable from the user's
       # browser. With external R2 it's the public R2 endpoint (same as the upload
       # endpoint). The bundled overlay points it at the MinIO public URL instead.
@@ -107,8 +111,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 60s
-    mem_limit: ${LANGFUSE_WEB_MEM:-1g}
+      start_period: 90s
+    mem_limit: ${LANGFUSE_WEB_MEM:-2560m}
     mem_reservation: 512m
     logging: *default-logging
     networks: [default]
@@ -120,18 +124,20 @@ services:
     image: docker.langfuse.com/langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-3}
     container_name: langfuse-worker
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
       langfuse-clickhouse: { condition: service_healthy }
       langfuse-redis: { condition: service_healthy }
     environment:
       <<: *langfuse-env
+      NODE_OPTIONS: --max-old-space-size=${LANGFUSE_WORKER_MAX_OLD_SPACE:-1536}
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:3030/api/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 60s
-    mem_limit: ${LANGFUSE_WORKER_MEM:-1g}
+      start_period: 90s
+    mem_limit: ${LANGFUSE_WORKER_MEM:-2g}
     mem_reservation: 512m
     logging: *default-logging
     networks: [default]
