@@ -107,7 +107,9 @@ services:
       LANGFUSE_INIT_USER_NAME: ${LANGFUSE_INIT_USER_NAME:-}
       LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/public/health || exit 1"]
+      # Langfuse binds to the container IP, NOT loopback → probe $(hostname -i), not localhost
+      # ($$ escapes the $ so Compose passes it through to the in-container shell).
+      test: ["CMD-SHELL", "wget -q --spider http://$$(hostname -i):3000/api/public/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -132,7 +134,8 @@ services:
       <<: *langfuse-env
       NODE_OPTIONS: --max-old-space-size=${LANGFUSE_WORKER_MAX_OLD_SPACE:-1536}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:3030/api/health || exit 1"]
+      # binds to the container IP, not loopback (see web note)
+      test: ["CMD-SHELL", "wget -q --spider http://$$(hostname -i):3030/api/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5
