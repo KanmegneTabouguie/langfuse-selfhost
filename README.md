@@ -89,3 +89,6 @@ Self-hosting means durability is yours; run the restore drill at least once.
 - [deploy/box/](deploy/box/README.md) — the box runbook + edge snippets
 - [deploy/cluster/](deploy/cluster/README.md) — Kubernetes (Helm) path
 - [docs/backups.md](docs/backups.md) — backup & restore
+- [docs/troubleshooting.md](docs/troubleshooting.md) — failure modes of this stack
+- [docs/exercises.md](docs/exercises.md) — hands-on exercises (own it without the agent)
+- [docs/learning/](docs/learning/index.md) — execution-as-teaching mission record
