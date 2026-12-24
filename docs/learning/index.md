@@ -5,7 +5,7 @@ runbooks, troubleshooting) rather than duplicating them.
 
 | Mission | Title | Status |
 |---|---|---|
-| [MISSION-001](MISSION-001.md) | Self-host Langfuse in a portable, dedicated repo | Built + validated; on-box deploy pending |
+| [MISSION-001](MISSION-001.md) | Self-host Langfuse in a portable, dedicated repo | Deployed + LIVE (2026-12-24) at langfuse.kanmegne.com |
 
 ## Canonical docs (reused across missions)
 - Decisions → [`docs/adr/`](../adr/)
