@@ -1,0 +1,31 @@
+name: CI
+
+# Golden-path adoption for this config repo: the reusable DevSecOps backbone + a light lint.
+# No CodeQL (no application source — upstream Langfuse images + compose/SOPS config only).
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md', 'LICENSE']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Identical across all repos — gitleaks blocks, Trivy fs/config report-only (ratchet).
+  security:
+    uses: KanmegneTabouguie/.github/.github/workflows/security-scan.yml@main
+
+  lint:
+    name: Lint (yaml + shell)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: yamllint (relaxed, non-blocking)
+        run: |
+          pipx run yamllint -d "{extends: relaxed, rules: {line-length: disable}}" . || true
+      - name: shellcheck (non-blocking)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y shellcheck >/dev/null
+          find . -name '*.sh' -not -path './deploy/*backup*' -print0 | xargs -0 -r shellcheck -S warning || true

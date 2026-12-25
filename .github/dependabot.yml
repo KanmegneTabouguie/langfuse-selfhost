@@ -1,0 +1,9 @@
+# Dependabot — langfuse-selfhost is a deployment/config repo (upstream images pinned in .env,
+# no npm/pip/go). Only the CI Actions are dependencies here. (golden-path template, trimmed.)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
