@@ -246,6 +246,33 @@ git pull --ff-only && make up                                   # recreate chang
 docker exec langfuse-web printenv ADMIN_API_KEY
 ```
 
+### Deployment paths (manual vs automated)
+
+This repo supports **both** box-deployment options (see the shared-infra page
+*Deploy to the Box — manual vs CI*):
+
+- **Manual (SOPS):** the commands above — SSH in, `git pull`, `make up`. Use for first boot,
+  a secrets change (`make prod-secrets-edit`), or a watched hotfix.
+- **Automated (GitHub Actions) — `.github/workflows/deploy.yml`:** on **push to `main`**
+  (docs-only changes skipped) the workflow reaches the box over **Cloudflare Access SSH**
+  (`retrieva-deploy.kanmegne.com`) and runs **`deploy/remote-deploy.sh`** on the box:
+  `git reset --hard <sha>` → `docker compose pull` → `up -d` → health-gate on `langfuse-web`
+  (its compose healthcheck probes `/api/public/health`) → **auto-rollback to the previous commit**
+  if it never goes healthy. Because this repo builds no image, the deployable unit is the **git
+  commit** (which pins `LANGFUSE_IMAGE_TAG`), not a `:sha` image. Also runnable manually via
+  *Actions → Deploy (prod) → Run workflow* (optional `ref`).
+
+  **Required GitHub repo secrets** (reuse the other tenants' values — same box/user/Access app):
+  | Secret | What |
+  |---|---|
+  | `BOX_SSH_PRIVATE_KEY` | private key of the box `deploy` user |
+  | `CF_ACCESS_CLIENT_ID` | Cloudflare Access service-token Client-Id |
+  | `CF_ACCESS_CLIENT_SECRET` | Access service-token Client-Secret |
+
+  Optional repo variables: `BOX_SSH_HOST` (default `retrieva-deploy.kanmegne.com`), `BOX_SSH_USER`
+  (default `deploy`). **The pipeline rolls the *config/commit*, never secrets** — a secrets change
+  is still a SOPS edit on the box (`git reset --hard` leaves the untracked live `.env` intact).
+
 - **Backups:** ClickHouse + the external Postgres/R2 are backed up per `docs/backups.md`
   (run a restore drill at least once).
 - **Upgrades:** Langfuse v4 is available; this box runs **v3** (no feature updates). Upgrading is a

@@ -1,0 +1,101 @@
+name: Deploy (prod)
+
+# =============================================================================
+# CD — langfuse-selfhost → the Contabo box (shared-infra tenant).
+#
+# Unlike the app repos (ktayl-iam / retrieva-backend) this repo builds NO image: Langfuse
+# runs UPSTREAM images pinned by LANGFUSE_IMAGE_TAG. So the deployable unit is the GIT
+# COMMIT of this config repo — on merge to main we sync the box's checkout to that commit
+# and `docker compose up -d`. Health-gated on langfuse-web + auto-rollback to the prior commit.
+#
+# Reaches the box the same proven way as the other tenants (ADR 0004: the box has NO public
+# SSH): Cloudflare Access SSH to retrieva-deploy.kanmegne.com (a SINGLE-level host so
+# Universal SSL covers the edge TLS; ssh.int.* is 2-level → tls handshake failure) using an
+# Access SERVICE TOKEN, then SSH with the box `deploy` user's key.
+#
+# TRIGGERS: push to main (auto-deploy on merge, skipping docs-only changes) + manual dispatch.
+#
+# ─── Required repo SECRETS (reuse the other tenants' values — same box, user, Access app) ──
+#   CF_ACCESS_CLIENT_ID      Cloudflare Access service-token Client-Id   (ci_deploy_ssh app)
+#   CF_ACCESS_CLIENT_SECRET  Cloudflare Access service-token Client-Secret
+#   BOX_SSH_PRIVATE_KEY      Private key of the box `deploy` user (OpenSSH, no passphrase)
+# ─── Optional repo VARIABLES (sane defaults below) ───
+#   BOX_SSH_HOST (default retrieva-deploy.kanmegne.com) · BOX_SSH_USER (default deploy)
+# PREREQS on the box (already true — Langfuse is live): ~/langfuse-selfhost is a git checkout
+# with a decrypted .env present (see docs/box-deployment.md).
+# =============================================================================
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref/sha to deploy (default: the branch tip)"
+        required: false
+        default: ''
+
+concurrency:
+  group: langfuse-prod-deploy      # serialise this repo's deploys
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Sync the box to this commit + roll Langfuse
+    runs-on: ubuntu-latest
+    env:
+      BOX_SSH_HOST: ${{ vars.BOX_SSH_HOST || 'retrieva-deploy.kanmegne.com' }}
+      BOX_SSH_USER: ${{ vars.BOX_SSH_USER || 'deploy' }}
+      # cloudflared reads the Access service token from these for `access ssh`.
+      TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - name: Resolve target ref
+        id: ref
+        run: |
+          REF="${{ github.event.inputs.ref }}"
+          [ -z "$REF" ] && REF="${{ github.sha }}"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "Deploying ref: $REF"
+
+      - uses: actions/checkout@v7
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
+          sudo chmod +x /usr/local/bin/cloudflared
+          cloudflared --version
+
+      - name: Set up SSH key
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.BOX_SSH_PRIVATE_KEY }}" > ~/.ssh/box_deploy
+          chmod 600 ~/.ssh/box_deploy
+
+      - name: Deploy (sync commit + pull + health gate + auto-rollback) over Cloudflare Access
+        env:
+          DEPLOY_REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(
+            -o StrictHostKeyChecking=accept-new
+            -o ConnectTimeout=30
+            -o IdentitiesOnly=yes          # use ONLY box_deploy (not runner agent/default keys)
+            -o BatchMode=yes               # publickey only — no password/interactive fallback
+            -o ProxyCommand="cloudflared access ssh --hostname %h"
+            -i ~/.ssh/box_deploy
+          )
+          TARGET="${BOX_SSH_USER}@${BOX_SSH_HOST}"
+          echo "▶ ${DEPLOY_REF} → ${TARGET} (via Cloudflare Access)"
+          # DEPLOY_REF expands locally (safe git sha) → passed as the remote script's $1.
+          # The script runs the box's checkout sync + compose up; nothing to scp.
+          # shellcheck disable=SC2029
+          ssh "${SSH_OPTS[@]}" "$TARGET" "bash -s -- '${DEPLOY_REF}'" < deploy/remote-deploy.sh
+
+      - name: Summary
+        if: always()
+        run: echo "Deploy of langfuse-selfhost@${{ steps.ref.outputs.ref }} → box finished (see job logs)" >> "$GITHUB_STEP_SUMMARY"
