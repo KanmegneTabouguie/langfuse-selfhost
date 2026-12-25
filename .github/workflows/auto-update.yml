@@ -1,0 +1,71 @@
+name: Auto-update Langfuse (hands-off)
+
+# =============================================================================
+# Keeps the box on the NEWEST image for the currently pinned LANGFUSE_IMAGE_TAG
+# (floating `3` → latest 3.x), HANDS-OFF, on a schedule. Reaches the box over Cloudflare
+# Access SSH (same route as deploy.yml) and runs deploy/remote-update.sh on the box:
+# pull → (if digest changed) best-effort ClickHouse snapshot → up -d → health-gate →
+# rollback-by-digest on failure.
+#
+# ⚠️  This is the "fully hands-off / auto-latest" policy. It stays WITHIN the pinned major
+#     (`3`) so it never silently crosses the breaking v3→v4 migration. To move to v4 you
+#     deliberately change LANGFUSE_IMAGE_TAG (and back up first) — see docs/box-deployment.md.
+#
+# Scheduled at 02:30 UTC (03:30 CET) — AFTER the nightly Postgres→R2 dump (02:00 CET), so a
+# recent PG restore point always exists before an upgrade. Also runnable on demand.
+#
+# Required repo SECRETS (same as deploy.yml): BOX_SSH_PRIVATE_KEY, CF_ACCESS_CLIENT_ID,
+# CF_ACCESS_CLIENT_SECRET. Optional vars: BOX_SSH_HOST, BOX_SSH_USER.
+# =============================================================================
+
+on:
+  schedule:
+    - cron: "30 2 * * *"     # 02:30 UTC daily (after the 02:00 CET PG backup)
+  workflow_dispatch:
+
+concurrency:
+  group: langfuse-prod-deploy      # share the deploy lock → never overlaps a deploy.yml run
+  cancel-in-progress: false
+
+jobs:
+  auto-update:
+    name: Pull newest image + health-gated recreate (rollback on failure)
+    runs-on: ubuntu-latest
+    env:
+      BOX_SSH_HOST: ${{ vars.BOX_SSH_HOST || 'retrieva-deploy.kanmegne.com' }}
+      BOX_SSH_USER: ${{ vars.BOX_SSH_USER || 'deploy' }}
+      TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
+          sudo chmod +x /usr/local/bin/cloudflared
+          cloudflared --version
+
+      - name: Set up SSH key
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.BOX_SSH_PRIVATE_KEY }}" > ~/.ssh/box_deploy
+          chmod 600 ~/.ssh/box_deploy
+
+      - name: Pull + health-gated recreate + rollback over Cloudflare Access
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(
+            -o StrictHostKeyChecking=accept-new
+            -o ConnectTimeout=30
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o ProxyCommand="cloudflared access ssh --hostname %h"
+            -i ~/.ssh/box_deploy
+          )
+          TARGET="${BOX_SSH_USER}@${BOX_SSH_HOST}"
+          echo "▶ auto-update → ${TARGET} (via Cloudflare Access)"
+          ssh "${SSH_OPTS[@]}" "$TARGET" "bash -s" < deploy/remote-update.sh
+
+      - name: Summary
+        if: always()
+        run: echo "Langfuse auto-update run finished (see job logs — 'Nothing to do' means already newest)" >> "$GITHUB_STEP_SUMMARY"

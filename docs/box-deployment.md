@@ -273,11 +273,31 @@ This repo supports **both** box-deployment options (see the shared-infra page
   (default `deploy`). **The pipeline rolls the *config/commit*, never secrets** — a secrets change
   is still a SOPS edit on the box (`git reset --hard` leaves the untracked live `.env` intact).
 
-- **Backups:** ClickHouse + the external Postgres/R2 are backed up per `docs/backups.md`
-  (run a restore drill at least once).
-- **Upgrades:** Langfuse v4 is available; this box runs **v3** (no feature updates). Upgrading is a
-  `LANGFUSE_IMAGE_TAG` bump + `make up` — read the Langfuse v3→v4 upgrade guide first and snapshot
-  ClickHouse + Postgres beforehand.
+- **Backups:** Postgres (`langfuse` DB) is in the nightly shared-infra R2 dump
+  (`shared-infra-backup.timer`, 02:00 CET); **ClickHouse has no automated backup** — see
+  `docs/backups.md` (run a restore drill at least once).
+
+### Staying current — hands-off auto-update (`.github/workflows/auto-update.yml`)
+
+The box is kept on the **newest image for the pinned tag** automatically:
+
+- **What runs:** a **scheduled** workflow (02:30 UTC daily — *after* the nightly PG dump) + manual
+  dispatch. It SSHes to the box (Cloudflare Access, same route as deploy) and runs
+  **`deploy/remote-update.sh`**: `docker compose pull` → **if the image digest changed** → best-effort
+  **ClickHouse snapshot** → `up -d` → health-gate on `langfuse-web` → **rollback by image digest** if it
+  never goes healthy. "Nothing to do" when already newest (no restart).
+- **Scope = within the pinned major.** `LANGFUSE_IMAGE_TAG=3` floats to the latest **3.x**, so fixes/
+  minor releases land hands-off. It **deliberately does NOT cross to v4** (a breaking, migration-heavy
+  major) on its own.
+- **The stateful caveat (why this isn't "just track `:latest`"):** Langfuse runs **DB migrations on
+  boot**. The health-gate + digest-rollback recover a failed *boot*; they **cannot** undo a bad
+  *migration* (image rollback ≠ schema rollback). Mitigations baked in: the run is sequenced after the
+  nightly PG backup, and does a pre-upgrade ClickHouse snapshot **if** `LANGFUSE_CH_BACKUP_S3` is set in
+  `.env` (a full R2 URL prefix to an existing bucket; reuses the event-upload R2 creds). **Set that var
+  to actually cover ClickHouse** — otherwise only Postgres is protected.
+- **Major upgrade (v3 → v4) is a deliberate act:** read the Langfuse v3→v4 upgrade guide, snapshot
+  ClickHouse + Postgres, then bump `LANGFUSE_IMAGE_TAG` to `4` in the box `.env` (`make prod-secrets-edit`)
+  and `make up` (or dispatch the deploy). Don't let the tag float across a major.
 
 ---
 
