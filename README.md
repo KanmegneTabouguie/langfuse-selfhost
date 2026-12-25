@@ -85,6 +85,7 @@ ClickHouse + the `langfuse` Postgres DB + R2 — see [docs/backups.md](docs/back
 Self-hosting means durability is yours; run the restore drill at least once.
 
 ## Docs
+- [docs/box-deployment.md](docs/box-deployment.md) — **as-built reference for the live box instance** (architecture, edge, secrets, orgs/projects, automation API tiers, ops)
 - [ADR 0001 — dedicated, portable repo](docs/adr/0001-dedicated-portable-repo.md)
 - [deploy/box/](deploy/box/README.md) — the box runbook + edge snippets
 - [deploy/cluster/](deploy/cluster/README.md) — Kubernetes (Helm) path
