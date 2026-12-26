@@ -99,3 +99,15 @@ jobs:
       - name: Summary
         if: always()
         run: echo "Deploy of langfuse-selfhost@${{ steps.ref.outputs.ref }} → box finished (see job logs)" >> "$GITHUB_STEP_SUMMARY"
+
+  # DORA metrics → Grafana (OTLP→Mimir), golden-path reusable. Emits regardless of deploy result.
+  dora:
+    needs: [deploy]
+    if: always()
+    uses: KanmegneTabouguie/.github/.github/workflows/dora-emit.yml@main
+    with:
+      result: ${{ needs.deploy.result }}
+      sha: ${{ github.sha }}
+    secrets:
+      otlp-endpoint: ${{ secrets.GRAFANA_CLOUD_OTLP_ENDPOINT }}
+      otlp-token: ${{ secrets.GRAFANA_CLOUD_OTLP_TOKEN }}
